@@ -1,0 +1,1954 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>CLEARWAY — Daily Sliding Puzzle</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #F4F3EF;
+      --surface: #FAF9F6;
+      --surface-strong: #FFFFFF;
+      --tray: #E5E2DA;
+      --cell: #DCD8CE;
+      --ink: #1A1A1A;
+      --ink-muted: #6B6860;
+      --border: #D6D2C8;
+      --accent: #E03A24;
+      --accent-soft: rgba(224, 58, 36, 0.12);
+      --ok: #2E7D52;
+      --curtain-bg: rgba(244, 243, 239, 0.72);
+      --modal-backdrop: rgba(26, 26, 26, 0.45);
+      --shadow-piece: 0 2px 4px rgba(0, 0, 0, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.22), inset 0 -1px 0 rgba(0, 0, 0, 0.15);
+      --shadow-piece-active: 0 6px 14px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+    }
+
+    html.dark {
+      --bg: #161719;
+      --surface: #1D1F22;
+      --surface-strong: #23262A;
+      --tray: #222428;
+      --cell: #2B2E34;
+      --ink: #F2F1EC;
+      --ink-muted: #8E8D87;
+      --border: #31353C;
+      --accent: #E03A24;
+      --accent-soft: rgba(224, 58, 36, 0.18);
+      --ok: #4CAF7D;
+      --curtain-bg: rgba(22, 23, 25, 0.74);
+      --modal-backdrop: rgba(0, 0, 0, 0.65);
+      --shadow-piece: 0 2px 5px rgba(0, 0, 0, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.16), inset 0 -1px 0 rgba(0, 0, 0, 0.28);
+      --shadow-piece-active: 0 8px 18px rgba(0, 0, 0, 0.52), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100dvh;
+      background-color: var(--bg);
+      color: var(--ink);
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      transition: background-color 0.2s ease, color 0.2s ease;
+      overflow-x: hidden;
+    }
+
+    .mono {
+      font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Recessed 6x6 Tray */
+    .board-frame {
+      position: relative;
+      width: min(88vw, 412px);
+      aspect-ratio: 1 / 1;
+      background-color: var(--tray);
+      border-radius: 14px;
+      padding: 10px;
+      box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.09), 0 1px 0 rgba(255, 255, 255, 0.08);
+      border: 1px solid var(--border);
+      touch-action: none;
+      user-select: none;
+    }
+
+    .board-inner {
+      position: relative;
+      width: 100%;
+      height: 100%;
+    }
+
+    /* Exit Notch on Right Edge of Row 2 */
+    .exit-notch {
+      position: absolute;
+      right: -11px;
+      top: calc((2 / 6) * 100% + 10px - (2 / 6) * 20px);
+      /* More exact: align with row 2 inside padded frame */
+      width: 14px;
+      background-color: var(--bg);
+      border-top: 1px solid var(--border);
+      border-bottom: 1px solid var(--border);
+      border-radius: 0 4px 4px 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      pointer-events: none;
+      z-index: 2;
+      transition: background-color 0.2s ease;
+    }
+
+    .grid-cells {
+      display: grid;
+      grid-template-columns: repeat(6, 1fr);
+      grid-template-rows: repeat(6, 1fr);
+      gap: 6px;
+      width: 100%;
+      height: 100%;
+    }
+
+    .grid-cell {
+      background-color: var(--cell);
+      border-radius: 6px;
+      opacity: 0.72;
+    }
+
+    .grid-cell.exit-lane {
+      background-color: var(--cell);
+      opacity: 0.92;
+      box-shadow: inset 0 0 0 1px var(--accent-soft);
+    }
+
+    /* Pieces Layer */
+    .pieces-layer {
+      position: absolute;
+      inset: 0;
+      z-index: 5;
+    }
+
+    .piece {
+      position: absolute;
+      top: 0;
+      left: 0;
+      border-radius: 8px;
+      box-shadow: var(--shadow-piece);
+      cursor: grab;
+      touch-action: none;
+      user-select: none;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      will-change: transform;
+      transition: box-shadow 0.12s ease;
+    }
+
+    .piece.dragging {
+      cursor: grabbing;
+      box-shadow: var(--shadow-piece-active);
+      z-index: 20;
+    }
+
+    .piece.animating {
+      transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .piece.exiting {
+      transition: transform 0.38s cubic-bezier(0.32, 0, 0.2, 1), opacity 0.32s ease 0.1s;
+      opacity: 0;
+    }
+
+    .piece.locked {
+      cursor: default;
+    }
+
+    /* Machined Directional Grip Grooves */
+    .grooves {
+      display: flex;
+      gap: 4px;
+      pointer-events: none;
+      opacity: 0.34;
+    }
+
+    .grooves.horiz {
+      flex-direction: column;
+      width: 46%;
+    }
+
+    .grooves.horiz span {
+      display: block;
+      height: 2px;
+      width: 100%;
+      border-radius: 1px;
+      background: rgba(255, 255, 255, 0.85);
+      box-shadow: 0 1px 0 rgba(0, 0, 0, 0.35);
+    }
+
+    .grooves.vert {
+      flex-direction: row;
+      height: 46%;
+    }
+
+    .grooves.vert span {
+      display: block;
+      width: 2px;
+      height: 100%;
+      border-radius: 1px;
+      background: rgba(255, 255, 255, 0.85);
+      box-shadow: 1px 0 0 rgba(0, 0, 0, 0.35);
+    }
+
+    /* Target Red Block Chevron */
+    .target-chevron {
+      pointer-events: none;
+      color: rgba(255, 255, 255, 0.92);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    /* Start Curtain */
+    .curtain {
+      position: absolute;
+      inset: 0;
+      z-index: 30;
+      border-radius: 13px;
+      background: var(--curtain-bg);
+      backdrop-filter: blur(11px);
+      -webkit-backdrop-filter: blur(11px);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      transition: opacity 0.22s ease;
+    }
+
+    .curtain.hidden {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    /* Subtle Toggle Buttons */
+    .icon-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      height: 32px;
+      padding: 0 9px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--ink-muted);
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .icon-btn:hover {
+      color: var(--ink);
+      border-color: var(--ink-muted);
+    }
+
+    .icon-btn.active {
+      color: var(--ink);
+      background: var(--surface-strong);
+      border-color: var(--ink-muted);
+    }
+
+    /* Segmented Tier Bar */
+    .seg-bar {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 4px;
+      padding: 4px;
+      background: var(--tray);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+    }
+
+    .seg-btn {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 6px 4px;
+      border-radius: 7px;
+      border: none;
+      background: transparent;
+      color: var(--ink-muted);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      min-height: 40px;
+    }
+
+    .seg-btn:hover {
+      color: var(--ink);
+    }
+
+    .seg-btn.active {
+      background: var(--surface-strong);
+      color: var(--ink);
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+    }
+
+    .tier-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--ok);
+      display: inline-block;
+    }
+
+    /* Modal */
+    .modal-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 50;
+      background: var(--modal-backdrop);
+      backdrop-filter: blur(4px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+
+    .modal-overlay.hidden {
+      display: none;
+    }
+
+    .modal-card {
+      width: 100%;
+      max-width: 390px;
+      background: var(--surface-strong);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 20px;
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.22);
+    }
+
+    .btn-primary {
+      background: var(--ink);
+      color: var(--bg);
+      border: none;
+      border-radius: 9px;
+      padding: 10px 16px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: opacity 0.15s ease, transform 0.1s ease;
+    }
+
+    .btn-primary:hover { opacity: 0.9; }
+    .btn-primary:active { transform: scale(0.98); }
+
+    .btn-secondary {
+      background: var(--surface);
+      color: var(--ink);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 9px 14px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .btn-secondary:hover { border-color: var(--ink-muted); }
+    .btn-secondary:disabled { opacity: 0.4; cursor: not-allowed; }
+  </style>
+</head>
+<body class="flex flex-col items-center px-3 py-4 sm:py-6">
+
+  <!-- Main Container -->
+  <div class="w-full max-w-[432px] flex flex-col gap-3.5">
+
+    <!-- Minimal Header -->
+    <header class="flex items-center justify-between gap-2 pb-1 border-b border-[var(--border)]">
+      <div class="flex items-baseline gap-2.5">
+        <h1 class="text-[17px] font-bold tracking-[0.14em] uppercase">CLEARWAY</h1>
+        <span id="header-date" class="mono text-[11px] font-medium text-[var(--ink-muted)] uppercase"></span>
+      </div>
+      <div class="flex items-center gap-1.5">
+        <button id="btn-autoexit" class="icon-btn active" title="Auto-Exit when path is clear">
+          <span class="text-[11px] font-semibold">Auto</span>
+        </button>
+        <button id="btn-sound" class="icon-btn active" title="Toggle Sound" aria-label="Toggle Sound">
+          <svg id="icon-sound-on" class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M11 5L6 9H2v6h4l5 4V5z"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
+          <svg id="icon-sound-off" class="w-3.5 h-3.5 hidden" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M11 5L6 9H2v6h4l5 4V5z"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>
+        </button>
+        <button id="btn-theme" class="icon-btn" title="Toggle Light/Dark Theme" aria-label="Toggle Theme">
+          <svg id="icon-moon" class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+          <svg id="icon-sun" class="w-3.5 h-3.5 hidden" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+        </button>
+        <button id="btn-history" class="icon-btn" title="History & Best Times" aria-label="History">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 8v4l3 3"/><circle cx="12" cy="12" r="9"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Mode / Tier Segmented Control -->
+    <nav class="seg-bar" aria-label="Puzzle Tiers">
+      <button class="seg-btn active" data-tab="easy">
+        <span class="flex items-center gap-1.5">Easy <span class="tier-dot hidden" id="dot-easy"></span></span>
+        <span class="mono text-[10px] text-[var(--ink-muted)] mt-0.5" id="time-easy">—</span>
+      </button>
+      <button class="seg-btn" data-tab="medium">
+        <span class="flex items-center gap-1.5">Medium <span class="tier-dot hidden" id="dot-medium"></span></span>
+        <span class="mono text-[10px] text-[var(--ink-muted)] mt-0.5" id="time-medium">—</span>
+      </button>
+      <button class="seg-btn" data-tab="hard">
+        <span class="flex items-center gap-1.5">Hard <span class="tier-dot hidden" id="dot-hard"></span></span>
+        <span class="mono text-[10px] text-[var(--ink-muted)] mt-0.5" id="time-hard">—</span>
+      </button>
+      <button class="seg-btn" data-tab="practice">
+        <span>Practice</span>
+        <span class="mono text-[10px] text-[var(--ink-muted)] mt-0.5">Unranked</span>
+      </button>
+    </nav>
+
+    <!-- Practice Sub-Bar (only visible in Practice mode) -->
+    <div id="practice-bar" class="hidden flex items-center justify-between gap-2 px-1">
+      <div class="flex items-center gap-1">
+        <button class="icon-btn active" data-ptier="easy">Easy</button>
+        <button class="icon-btn" data-ptier="medium">Medium</button>
+        <button class="icon-btn" data-ptier="hard">Hard</button>
+      </div>
+      <button id="btn-practice-new" class="icon-btn active">New Board</button>
+    </div>
+
+    <!-- Telemetry & Controls Bar -->
+    <section class="flex items-center justify-between px-1">
+      <div class="flex items-baseline gap-4">
+        <div>
+          <div class="text-[10px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">Time</div>
+          <div id="hud-timer" class="mono text-[22px] font-bold leading-tight">0:00.00</div>
+        </div>
+        <div>
+          <div class="text-[10px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">Moves</div>
+          <div class="mono text-[18px] font-semibold leading-tight">
+            <span id="hud-moves">0</span>
+            <span class="text-[12px] text-[var(--ink-muted)] font-normal">/ Par <span id="hud-par">--</span></span>
+          </div>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-1.5">
+        <button id="btn-undo" class="btn-secondary text-xs py-1.5 px-2.5" title="Undo (Z)" disabled>Undo</button>
+        <button id="btn-reset" class="btn-secondary text-xs py-1.5 px-2.5" title="Reset (R)" disabled>Reset</button>
+      </div>
+    </section>
+
+    <!-- 6x6 Minimalist Board -->
+    <main class="flex justify-center">
+      <div id="board-frame" class="board-frame">
+        <!-- Exit Notch -->
+        <div id="exit-notch" class="exit-notch">
+          <svg class="w-2.5 h-2.5 text-[var(--accent)]" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>
+        </div>
+
+        <div id="board-inner" class="board-inner">
+          <!-- 36 Recessed Cells -->
+          <div id="grid-cells" class="grid-cells"></div>
+          <!-- Dynamic Pieces Layer -->
+          <div id="pieces-layer" class="pieces-layer"></div>
+        </div>
+
+        <!-- Start Curtain Overlay -->
+        <div id="start-curtain" class="curtain">
+          <div id="curtain-tier" class="text-[11px] font-bold uppercase tracking-[0.18em] text-[var(--ink-muted)]">DAILY · EASY</div>
+          <div id="curtain-par" class="mono text-[24px] font-bold">PAR 8</div>
+          <button id="btn-start" class="btn-primary px-7 py-2.5 text-sm tracking-wide">Start</button>
+          <div class="text-[11px] text-[var(--ink-muted)]">Press Space or Enter</div>
+        </div>
+      </div>
+    </main>
+
+    <!-- Completed Banner (shown when viewing a solved board without modal open) -->
+    <div id="solved-bar" class="hidden flex items-center justify-between px-3 py-2.5 rounded-xl bg-[var(--surface-strong)] border border-[var(--border)]">
+      <div class="flex items-center gap-2.5">
+        <span class="tier-dot"></span>
+        <div class="text-xs">
+          <span class="font-semibold">Solved</span>
+          <span id="solved-bar-detail" class="mono text-[var(--ink-muted)] ml-1.5"></span>
+        </div>
+      </div>
+      <div class="flex items-center gap-1.5">
+        <button id="btn-open-replay" class="btn-secondary text-xs py-1 px-2.5">Replay</button>
+        <button id="btn-open-results" class="btn-primary text-xs py-1 px-2.5">Results</button>
+      </div>
+    </div>
+
+    <!-- Optimal Replay Controls Bar -->
+    <div id="replay-bar" class="hidden flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl bg-[var(--surface-strong)] border border-[var(--border)]">
+      <div class="flex items-center gap-1.5">
+        <button id="rep-prev" class="icon-btn" title="Previous Step">&larr;</button>
+        <button id="rep-play" class="btn-primary text-xs py-1.5 px-3">Play</button>
+        <button id="rep-next" class="icon-btn" title="Next Step">&rarr;</button>
+      </div>
+      <div class="mono text-xs font-semibold">
+        Step <span id="rep-step">0</span> / <span id="rep-total">0</span>
+      </div>
+      <button id="rep-exit" class="icon-btn">Done</button>
+    </div>
+
+    <!-- Subtle Footer Hint -->
+    <footer class="flex items-center justify-between px-1 pt-1 text-[11px] text-[var(--ink-muted)]">
+      <span>Slide blocks along their lane. Free the red block.</span>
+      <span class="mono hidden sm:inline">Z Undo · R Reset</span>
+    </footer>
+  </div>
+
+  <!-- Results Modal -->
+  <div id="modal-results" class="modal-overlay hidden" role="dialog" aria-modal="true">
+    <div class="modal-card flex flex-col gap-4">
+      <div class="flex items-center justify-between">
+        <div id="res-tier-label" class="text-[11px] font-bold uppercase tracking-[0.16em] text-[var(--ink-muted)]">DAILY · EASY</div>
+        <button id="res-close" class="icon-btn h-7 px-2" aria-label="Close">&times;</button>
+      </div>
+
+      <div class="text-center py-2">
+        <div id="res-time" class="mono text-[38px] font-bold leading-none tracking-tight">0:00.00</div>
+        <div class="mt-2 flex items-center justify-center gap-2 text-xs text-[var(--ink-muted)]">
+          <span id="res-moves-par" class="mono font-medium">0 moves · Par 0</span>
+          <span id="res-exact-badge" class="hidden px-1.5 py-0.5 rounded bg-[var(--accent-soft)] text-[var(--accent)] font-bold text-[10px] tracking-wider uppercase">Exact Par</span>
+        </div>
+      </div>
+
+      <div class="flex flex-col gap-2">
+        <button id="btn-copy-result" class="btn-primary w-full">Copy Daily Result</button>
+        <div class="grid grid-cols-2 gap-2">
+          <button id="btn-res-replay" class="btn-secondary w-full">Optimal Replay</button>
+          <button id="btn-res-next" class="btn-secondary w-full">Next Tier</button>
+        </div>
+      </div>
+
+      <div id="res-countdown-wrap" class="pt-2 border-t border-[var(--border)] flex items-center justify-between text-xs text-[var(--ink-muted)]">
+        <span>Next daily in</span>
+        <span id="res-countdown" class="mono font-semibold text-[var(--ink)]">00:00:00</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- History Modal -->
+  <div id="modal-history" class="modal-overlay hidden" role="dialog" aria-modal="true">
+    <div class="modal-card flex flex-col gap-4 max-h-[82dvh]">
+      <div class="flex items-center justify-between">
+        <h2 class="text-sm font-bold uppercase tracking-[0.12em]">History & Best Times</h2>
+        <button id="hist-close" class="icon-btn h-7 px-2" aria-label="Close">&times;</button>
+      </div>
+
+      <!-- Personal Bests -->
+      <div class="grid grid-cols-3 gap-2">
+        <div class="p-2.5 rounded-lg bg-[var(--surface)] border border-[var(--border)] text-center">
+          <div class="text-[10px] font-semibold uppercase text-[var(--ink-muted)]">Easy Best</div>
+          <div id="best-easy" class="mono text-sm font-bold mt-0.5">—</div>
+        </div>
+        <div class="p-2.5 rounded-lg bg-[var(--surface)] border border-[var(--border)] text-center">
+          <div class="text-[10px] font-semibold uppercase text-[var(--ink-muted)]">Med Best</div>
+          <div id="best-medium" class="mono text-sm font-bold mt-0.5">—</div>
+        </div>
+        <div class="p-2.5 rounded-lg bg-[var(--surface)] border border-[var(--border)] text-center">
+          <div class="text-[10px] font-semibold uppercase text-[var(--ink-muted)]">Hard Best</div>
+          <div id="best-hard" class="mono text-sm font-bold mt-0.5">—</div>
+        </div>
+      </div>
+
+      <!-- Past Daily Completions Table -->
+      <div class="overflow-y-auto max-h-60 border border-[var(--border)] rounded-lg">
+        <table class="w-full text-left border-collapse text-xs">
+          <thead class="bg-[var(--surface)] text-[var(--ink-muted)] sticky top-0">
+            <tr>
+              <th class="py-2 px-2.5 font-semibold">Date</th>
+              <th class="py-2 px-2 font-semibold">Tier</th>
+              <th class="py-2 px-2 font-semibold text-right">Time</th>
+              <th class="py-2 px-2.5 font-semibold text-right">Moves</th>
+            </tr>
+          </thead>
+          <tbody id="hist-tbody" class="divide-y divide-[var(--border)]">
+            <!-- Populated dynamically -->
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      'use strict';
+
+      /* =========================================================================
+         1. CONSTANTS, PALETTES & STORAGE KEYS
+         ========================================================================= */
+      const GRID_SIZE = 6;
+      const EXIT_ROW = 2;
+      const STORAGE_PREFIX = 'clearway_v1_';
+
+      const PALETTE_2 = ['#4A6572', '#5E7A6A', '#C48F3A', '#B86B52', '#64748B', '#4E7E82', '#7C5C6E'];
+      const PALETTE_3 = ['#2F343A', '#5C4B40', '#33465B', '#4A5A49'];
+      const RED_COLOR = '#E03A24';
+
+      const TIER_BANDS = {
+        easy:   { min: 6,  max: 9,  label: 'Easy' },
+        medium: { min: 11, max: 16, label: 'Medium' },
+        hard:   { min: 19, max: 32, label: 'Hard' },
+      };
+
+      // Rock-solid verified fallback layouts (guaranteed solvable, exact Par computed by BFS)
+      const FALLBACK_LAYOUTS = {
+        easy: [
+          { orient: 'h', len: 2, fixed: 2, pos: 1 }, // red
+          { orient: 'v', len: 3, fixed: 3, pos: 0 },
+          { orient: 'h', len: 2, fixed: 3, pos: 2 },
+          { orient: 'v', len: 2, fixed: 4, pos: 2 },
+          { orient: 'h', len: 3, fixed: 4, pos: 1 },
+          { orient: 'v', len: 2, fixed: 5, pos: 1 },
+          { orient: 'h', len: 2, fixed: 0, pos: 0 },
+          { orient: 'v', len: 2, fixed: 0, pos: 1 },
+        ],
+        medium: [
+          { orient: 'h', len: 2, fixed: 2, pos: 1 }, // red
+          { orient: 'v', len: 3, fixed: 0, pos: 0 },
+          { orient: 'h', len: 2, fixed: 0, pos: 1 },
+          { orient: 'v', len: 3, fixed: 3, pos: 0 },
+          { orient: 'v', len: 2, fixed: 5, pos: 0 },
+          { orient: 'v', len: 2, fixed: 4, pos: 2 },
+          { orient: 'h', len: 2, fixed: 3, pos: 0 },
+          { orient: 'v', len: 2, fixed: 2, pos: 3 },
+          { orient: 'h', len: 3, fixed: 5, pos: 2 },
+          { orient: 'h', len: 2, fixed: 4, pos: 3 },
+        ],
+        hard: [
+          { orient: 'h', len: 2, fixed: 2, pos: 1 }, // red
+          { orient: 'h', len: 2, fixed: 0, pos: 0 },
+          { orient: 'v', len: 3, fixed: 0, pos: 1 },
+          { orient: 'v', len: 3, fixed: 3, pos: 0 },
+          { orient: 'v', len: 2, fixed: 5, pos: 1 },
+          { orient: 'h', len: 2, fixed: 3, pos: 1 },
+          { orient: 'v', len: 2, fixed: 2, pos: 4 },
+          { orient: 'h', len: 2, fixed: 4, pos: 3 },
+          { orient: 'h', len: 2, fixed: 5, pos: 3 },
+          { orient: 'v', len: 2, fixed: 5, pos: 3 },
+          { orient: 'h', len: 2, fixed: 0, pos: 4 },
+        ],
+      };
+
+      /* =========================================================================
+         2. SEEDED PRNG (Mulberry32) & DATE UTILITIES
+         ========================================================================= */
+      function hashString(str) {
+        let h = 2166136261 >>> 0;
+        for (let i = 0; i < str.length; i++) {
+          h ^= str.charCodeAt(i);
+          h = Math.imul(h, 16777619);
+        }
+        return h >>> 0;
+      }
+
+      function mulberry32(seed) {
+        let a = seed >>> 0;
+        return function () {
+          a |= 0;
+          a = (a + 0x6D2B79F5) | 0;
+          let t = Math.imul(a ^ (a >>> 15), 1 | a);
+          t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+          return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        };
+      }
+
+      function getLocalDateKey() {
+        const d = new Date();
+        const y = d.getFullYear();
+        const m = String(d.getMonth() + 1).padStart(2, '0');
+        const day = String(d.getDate()).padStart(2, '0');
+        return `${y}-${m}-${day}`;
+      }
+
+      function formatDisplayDate(dateKey) {
+        const [y, m, d] = dateKey.split('-').map(Number);
+        const dt = new Date(y, m - 1, d);
+        return dt.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+      }
+
+      function formatTime(ms) {
+        if (ms == null || isNaN(ms)) return '0:00.00';
+        const totalCs = Math.floor(ms / 10);
+        const cs = totalCs % 100;
+        const totalSec = Math.floor(totalCs / 100);
+        const sec = totalSec % 60;
+        const min = Math.floor(totalSec / 60);
+        return `${min}:${String(sec).padStart(2, '0')}.${String(cs).padStart(2, '0')}`;
+      }
+
+      /* =========================================================================
+         3. WEB AUDIO SYNTHESIZER (Subtle Mechanical Slide / Click / Complete)
+         ========================================================================= */
+      const Sound = (() => {
+        let ctx = null;
+        function ensure() {
+          if (!state.settings.sound) return null;
+          if (!ctx) {
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            if (AudioCtx) ctx = new AudioCtx();
+          }
+          if (ctx && ctx.state === 'suspended') ctx.resume();
+          return ctx;
+        }
+
+        function click(freq = 240, dur = 0.032, gainVal = 0.07) {
+          const c = ensure();
+          if (!c) return;
+          const now = c.currentTime;
+          const osc = c.createOscillator();
+          const gain = c.createGain();
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(freq, now);
+          osc.frequency.exponentialRampToValueAtTime(freq * 0.55, now + dur);
+          gain.gain.setValueAtTime(gainVal, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+          osc.connect(gain);
+          gain.connect(c.destination);
+          osc.start(now);
+          osc.stop(now + dur);
+        }
+
+        function complete() {
+          const c = ensure();
+          if (!c) return;
+          const notes = [523.25, 659.25, 783.99];
+          notes.forEach((f, idx) => {
+            const now = c.currentTime + idx * 0.065;
+            const osc = c.createOscillator();
+            const gain = c.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(f, now);
+            gain.gain.setValueAtTime(0.07, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+            osc.connect(gain);
+            gain.connect(c.destination);
+            osc.start(now);
+            osc.stop(now + 0.25);
+          });
+        }
+
+        return {
+          slide: () => click(290, 0.028, 0.06),
+          bump: () => click(145, 0.025, 0.05),
+          complete,
+        };
+      })();
+
+      /* =========================================================================
+         4. EXACT BFS SOLVER & CONNECTED-COMPONENT REVERSE-BFS GENERATOR
+         ========================================================================= */
+      // Pack up to 16 piece positions (each 0..4) into a single safe JS Number (3 bits per piece)
+      function encodePositions(positions) {
+        let code = 0;
+        for (let i = positions.length - 1; i >= 0; i--) {
+          code = code * 8 + positions[i];
+        }
+        return code;
+      }
+
+      function decodePositions(code, count) {
+        const arr = new Uint8Array(count);
+        let c = code;
+        for (let i = 0; i < count; i++) {
+          arr[i] = c & 7;
+          c = Math.floor(c / 8);
+        }
+        return arr;
+      }
+
+      function buildOccupancy(pieces, positions) {
+        const grid = new Int8Array(36).fill(-1);
+        for (let i = 0; i < pieces.length; i++) {
+          const p = pieces[i];
+          const pos = positions[i];
+          if (p.orient === 'h') {
+            const r = p.fixed;
+            for (let k = 0; k < p.len; k++) grid[r * 6 + pos + k] = i;
+          } else {
+            const c = p.fixed;
+            for (let k = 0; k < p.len; k++) grid[(pos + k) * 6 + c] = i;
+          }
+        }
+        return grid;
+      }
+
+      function getNeighbors(pieces, positions) {
+        const grid = buildOccupancy(pieces, positions);
+        const results = [];
+        const n = pieces.length;
+
+        for (let i = 0; i < n; i++) {
+          const p = pieces[i];
+          const cur = positions[i];
+          if (p.orient === 'h') {
+            const rowBase = p.fixed * 6;
+            // Slide left
+            for (let np = cur - 1; np >= 0; np--) {
+              if (grid[rowBase + np] !== -1) break;
+              const next = positions.slice();
+              next[i] = np;
+              results.push({ next, pieceId: i, from: cur, to: np });
+            }
+            // Slide right
+            for (let np = cur + 1; np <= 6 - p.len; np++) {
+              if (grid[rowBase + np + p.len - 1] !== -1) break;
+              const next = positions.slice();
+              next[i] = np;
+              results.push({ next, pieceId: i, from: cur, to: np });
+            }
+          } else {
+            const col = p.fixed;
+            // Slide up
+            for (let np = cur - 1; np >= 0; np--) {
+              if (grid[np * 6 + col] !== -1) break;
+              const next = positions.slice();
+              next[i] = np;
+              results.push({ next, pieceId: i, from: cur, to: np });
+            }
+            // Slide down
+            for (let np = cur + 1; np <= 6 - p.len; np++) {
+              if (grid[(np + p.len - 1) * 6 + col] !== -1) break;
+              const next = positions.slice();
+              next[i] = np;
+              results.push({ next, pieceId: i, from: cur, to: np });
+            }
+          }
+        }
+        return results;
+      }
+
+      // Forward BFS from a specific starting layout to red.pos === 4
+      function solveOptimal(pieces) {
+        const n = pieces.length;
+        const startPos = new Uint8Array(n);
+        for (let i = 0; i < n; i++) startPos[i] = pieces[i].pos;
+        const startCode = encodePositions(startPos);
+
+        if (startPos[0] === 4) return { solvable: true, par: 0, moves: [] };
+
+        const visited = new Map();
+        visited.set(startCode, null);
+        const queue = [startCode];
+        let head = 0;
+
+        while (head < queue.length) {
+          const curCode = queue[head++];
+          const curPos = decodePositions(curCode, n);
+          const neighbors = getNeighbors(pieces, curPos);
+
+          for (let i = 0; i < neighbors.length; i++) {
+            const nb = neighbors[i];
+            const nextCode = encodePositions(nb.next);
+            if (visited.has(nextCode)) continue;
+            visited.set(nextCode, { prev: curCode, pieceId: nb.pieceId, from: nb.from, to: nb.to });
+
+            if (nb.next[0] === 4) {
+              // Reconstruct optimal move sequence
+              const moves = [];
+              let trace = nextCode;
+              while (trace !== startCode) {
+                const step = visited.get(trace);
+                moves.push({ pieceId: step.pieceId, from: step.from, to: step.to });
+                trace = step.prev;
+              }
+              moves.reverse();
+              return { solvable: true, par: moves.length, moves };
+            }
+            queue.push(nextCode);
+          }
+        }
+        return { solvable: false, par: -1, moves: [] };
+      }
+
+      // Generate a random valid dense 6x6 layout
+      function createRandomLayout(rng, targetPieces) {
+        const grid = new Int8Array(36).fill(-1);
+        const pieces = [];
+
+        // Place red piece on row 2
+        const redPos = Math.floor(rng() * 3); // 0, 1, or 2
+        pieces.push({ orient: 'h', len: 2, fixed: EXIT_ROW, pos: redPos });
+        grid[EXIT_ROW * 6 + redPos] = 0;
+        grid[EXIT_ROW * 6 + redPos + 1] = 0;
+
+        let attempts = 0;
+        while (pieces.length < targetPieces && attempts < 140) {
+          attempts++;
+          const orient = rng() < 0.5 ? 'h' : 'v';
+          const len = rng() < 0.28 ? 3 : 2;
+          const fixed = Math.floor(rng() * 6);
+          if (orient === 'h' && fixed === EXIT_ROW) continue; // Never block exit row horizontally
+          const pos = Math.floor(rng() * (7 - len));
+
+          let clear = true;
+          for (let k = 0; k < len; k++) {
+            const idx = orient === 'h' ? fixed * 6 + (pos + k) : (pos + k) * 6 + fixed;
+            if (grid[idx] !== -1) { clear = false; break; }
+          }
+          if (!clear) continue;
+
+          const id = pieces.length;
+          pieces.push({ orient, len, fixed, pos });
+          for (let k = 0; k < len; k++) {
+            const idx = orient === 'h' ? fixed * 6 + (pos + k) : (pos + k) * 6 + fixed;
+            grid[idx] = id;
+          }
+        }
+        return pieces;
+      }
+
+      function isRedBlocked(pieces, positions) {
+        const grid = buildOccupancy(pieces, positions);
+        const redEnd = positions[0] + 2;
+        for (let c = redEnd; c < 6; c++) {
+          if (grid[EXIT_ROW * 6 + c] !== -1) return true;
+        }
+        return false;
+      }
+
+      function assignColors(pieces) {
+        let c2 = 0;
+        let c3 = 0;
+        return pieces.map((p, idx) => {
+          if (idx === 0) return { ...p, id: 0, color: RED_COLOR };
+          if (p.len === 3) {
+            return { ...p, id: idx, color: PALETTE_3[c3++ % PALETTE_3.length] };
+          }
+          return { ...p, id: idx, color: PALETTE_2[c2++ % PALETTE_2.length] };
+        });
+      }
+
+      // Multi-source Reverse-BFS Generator for exact-Par puzzles
+      function generatePuzzle(tier, seedStr) {
+        const band = TIER_BANDS[tier];
+        const rng = mulberry32(hashString(seedStr));
+        const MAX_COMPONENT = 4500;
+        const MAX_LAYOUT_TRIES = tier === 'hard' ? 95 : 55;
+
+        for (let attempt = 0; attempt < MAX_LAYOUT_TRIES; attempt++) {
+          const pieceCount = tier === 'easy'
+            ? 9 + Math.floor(rng() * 3)
+            : tier === 'medium'
+              ? 10 + Math.floor(rng() * 3)
+              : 11 + Math.floor(rng() * 3);
+
+          const layout = createRandomLayout(rng, pieceCount);
+          const n = layout.length;
+          const initPos = new Uint8Array(n);
+          for (let i = 0; i < n; i++) initPos[i] = layout[i].pos;
+          const initCode = encodePositions(initPos);
+
+          // 1. Explore reachable component (capped)
+          const adj = new Map();
+          const goalCodes = [];
+          const q = [initCode];
+          adj.set(initCode, []);
+          let head = 0;
+
+          while (head < q.length && adj.size < MAX_COMPONENT) {
+            const curCode = q[head++];
+            const curPos = decodePositions(curCode, n);
+            if (curPos[0] === 4) goalCodes.push(curCode);
+
+            const nbs = getNeighbors(layout, curPos);
+            const nbCodes = [];
+            for (let i = 0; i < nbs.length; i++) {
+              const nc = encodePositions(nbs[i].next);
+              nbCodes.push(nc);
+              if (!adj.has(nc) && adj.size < MAX_COMPONENT) {
+                adj.set(nc, []);
+                q.push(nc);
+              }
+            }
+            adj.set(curCode, nbCodes);
+          }
+
+          if (goalCodes.length === 0) continue;
+
+          // 2. Multi-source reverse BFS from all goal states (red.pos === 4)
+          const dist = new Map();
+          const rq = [];
+          for (let i = 0; i < goalCodes.length; i++) {
+            dist.set(goalCodes[i], 0);
+            rq.push(goalCodes[i]);
+          }
+          let rHead = 0;
+          const candidates = [];
+
+          while (rHead < rq.length) {
+            const cur = rq[rHead++];
+            const d = dist.get(cur);
+            if (d >= band.min && d <= band.max) {
+              const posArr = decodePositions(cur, n);
+              if (posArr[0] <= 2 && isRedBlocked(layout, posArr)) {
+                candidates.push({ code: cur, par: d });
+              }
+            }
+            if (d >= band.max) continue;
+
+            const nbs = adj.get(cur);
+            if (!nbs) continue;
+            for (let i = 0; i < nbs.length; i++) {
+              const nc = nbs[i];
+              if (!dist.has(nc) && adj.has(nc)) {
+                dist.set(nc, d + 1);
+                rq.push(nc);
+              }
+            }
+          }
+
+          if (candidates.length > 0) {
+            const pick = candidates[Math.floor(rng() * candidates.length)];
+            const chosenPos = decodePositions(pick.code, n);
+            const finalPieces = assignColors(
+              layout.map((p, idx) => ({ ...p, pos: chosenPos[idx] }))
+            );
+            const solved = solveOptimal(finalPieces);
+            if (solved.solvable && solved.par >= band.min && solved.par <= band.max) {
+              return {
+                tier,
+                pieces: finalPieces,
+                par: solved.par,
+                optimalMoves: solved.moves,
+              };
+            }
+          }
+        }
+
+        // Verified fallback
+        const fbPieces = assignColors(FALLBACK_LAYOUTS[tier]);
+        const fbSolved = solveOptimal(fbPieces);
+        return {
+          tier,
+          pieces: fbPieces,
+          par: fbSolved.par,
+          optimalMoves: fbSolved.moves,
+        };
+      }
+
+      /* =========================================================================
+         5. APPLICATION STATE & LOCALSTORAGE PERSISTENCE
+         ========================================================================= */
+      const state = {
+        dateKey: getLocalDateKey(),
+        activeTab: 'easy', // 'easy' | 'medium' | 'hard' | 'practice'
+        practiceTier: 'medium',
+        puzzles: {
+          easy: null,
+          medium: null,
+          hard: null,
+          practice: null,
+        },
+        // Live run state
+        positions: [],
+        undoStack: [],
+        moves: 0,
+        started: false,
+        solved: false,
+        startTime: 0,
+        elapsedMs: 0,
+        rafId: null,
+        exitingAnim: false,
+        // Replay state
+        replayMode: false,
+        replayStep: 0,
+        replayTimer: null,
+        // Settings
+        settings: {
+          theme: 'light',
+          sound: true,
+          autoExit: true,
+        },
+        // Daily completions cache for today
+        todayRecords: {},
+      };
+
+      function loadSettings() {
+        try {
+          const raw = localStorage.getItem(STORAGE_PREFIX + 'settings');
+          if (raw) Object.assign(state.settings, JSON.parse(raw));
+        } catch {}
+      }
+
+      function saveSettings() {
+        try {
+          localStorage.setItem(STORAGE_PREFIX + 'settings', JSON.stringify(state.settings));
+        } catch {}
+      }
+
+      function getDailyRecord(dateKey, tier) {
+        try {
+          const raw = localStorage.getItem(`${STORAGE_PREFIX}daily_${dateKey}_${tier}`);
+          return raw ? JSON.parse(raw) : null;
+        } catch {
+          return null;
+        }
+      }
+
+      function saveDailyRecord(dateKey, tier, record) {
+        try {
+          localStorage.setItem(`${STORAGE_PREFIX}daily_${dateKey}_${tier}`, JSON.stringify(record));
+          // Also append to history index
+          const histRaw = localStorage.getItem(STORAGE_PREFIX + 'history');
+          const hist = histRaw ? JSON.parse(histRaw) : [];
+          const existsIdx = hist.findIndex((h) => h.date === dateKey && h.tier === tier);
+          const entry = { date: dateKey, tier, timeMs: record.timeMs, moves: record.moves, par: record.par };
+          if (existsIdx >= 0) hist[existsIdx] = entry;
+          else hist.unshift(entry);
+          localStorage.setItem(STORAGE_PREFIX + 'history', JSON.stringify(hist.slice(0, 200)));
+        } catch {}
+      }
+
+      function getHistory() {
+        try {
+          const raw = localStorage.getItem(STORAGE_PREFIX + 'history');
+          return raw ? JSON.parse(raw) : [];
+        } catch {
+          return [];
+        }
+      }
+
+      /* =========================================================================
+         6. DOM REFERENCES & BOARD GEOMETRY
+         ========================================================================= */
+      const els = {
+        headerDate: document.getElementById('header-date'),
+        btnAutoExit: document.getElementById('btn-autoexit'),
+        btnSound: document.getElementById('btn-sound'),
+        iconSoundOn: document.getElementById('icon-sound-on'),
+        iconSoundOff: document.getElementById('icon-sound-off'),
+        btnTheme: document.getElementById('btn-theme'),
+        iconMoon: document.getElementById('icon-moon'),
+        iconSun: document.getElementById('icon-sun'),
+        btnHistory: document.getElementById('btn-history'),
+
+        segBtns: document.querySelectorAll('.seg-btn'),
+        practiceBar: document.getElementById('practice-bar'),
+        ptierBtns: document.querySelectorAll('[data-ptier]'),
+        btnPracticeNew: document.getElementById('btn-practice-new'),
+
+        hudTimer: document.getElementById('hud-timer'),
+        hudMoves: document.getElementById('hud-moves'),
+        hudPar: document.getElementById('hud-par'),
+        btnUndo: document.getElementById('btn-undo'),
+        btnReset: document.getElementById('btn-reset'),
+
+        boardFrame: document.getElementById('board-frame'),
+        boardInner: document.getElementById('board-inner'),
+        gridCells: document.getElementById('grid-cells'),
+        piecesLayer: document.getElementById('pieces-layer'),
+        exitNotch: document.getElementById('exit-notch'),
+
+        curtain: document.getElementById('start-curtain'),
+        curtainTier: document.getElementById('curtain-tier'),
+        curtainPar: document.getElementById('curtain-par'),
+        btnStart: document.getElementById('btn-start'),
+
+        solvedBar: document.getElementById('solved-bar'),
+        solvedBarDetail: document.getElementById('solved-bar-detail'),
+        btnOpenReplay: document.getElementById('btn-open-replay'),
+        btnOpenResults: document.getElementById('btn-open-results'),
+
+        replayBar: document.getElementById('replay-bar'),
+        repPrev: document.getElementById('rep-prev'),
+        repPlay: document.getElementById('rep-play'),
+        repNext: document.getElementById('rep-next'),
+        repStep: document.getElementById('rep-step'),
+        repTotal: document.getElementById('rep-total'),
+        repExit: document.getElementById('rep-exit'),
+
+        modalResults: document.getElementById('modal-results'),
+        resTierLabel: document.getElementById('res-tier-label'),
+        resClose: document.getElementById('res-close'),
+        resTime: document.getElementById('res-time'),
+        resMovesPar: document.getElementById('res-moves-par'),
+        resExactBadge: document.getElementById('res-exact-badge'),
+        btnCopyResult: document.getElementById('btn-copy-result'),
+        btnResReplay: document.getElementById('btn-res-replay'),
+        btnResNext: document.getElementById('btn-res-next'),
+        resCountdownWrap: document.getElementById('res-countdown-wrap'),
+        resCountdown: document.getElementById('res-countdown'),
+
+        modalHistory: document.getElementById('modal-history'),
+        histClose: document.getElementById('hist-close'),
+        bestEasy: document.getElementById('best-easy'),
+        bestMedium: document.getElementById('best-medium'),
+        bestHard: document.getElementById('best-hard'),
+        histTbody: document.getElementById('hist-tbody'),
+      };
+
+      const CELL_GAP = 6;
+
+      function getBoardMetrics() {
+        const rect = els.boardInner.getBoundingClientRect();
+        const innerSize = rect.width;
+        const cellSize = (innerSize - CELL_GAP * (GRID_SIZE - 1)) / GRID_SIZE;
+        const step = cellSize + CELL_GAP;
+        return { innerSize, cellSize, step };
+      }
+
+      function positionExitNotch() {
+        const { cellSize, step } = getBoardMetrics();
+        const pad = 10;
+        els.exitNotch.style.top = `${pad + EXIT_ROW * step}px`;
+        els.exitNotch.style.height = `${cellSize}px`;
+      }
+
+      function buildGridCells() {
+        els.gridCells.innerHTML = '';
+        for (let r = 0; r < 6; r++) {
+          for (let c = 0; c < 6; c++) {
+            const cell = document.createElement('div');
+            cell.className = 'grid-cell' + (r === EXIT_ROW ? ' exit-lane' : '');
+            els.gridCells.appendChild(cell);
+          }
+        }
+      }
+
+      /* =========================================================================
+         7. RENDERING PIECES & AXIS-LOCKED POINTER DRAGGING
+         ========================================================================= */
+      let pieceEls = [];
+
+      function getCurrentPuzzle() {
+        return state.puzzles[state.activeTab];
+      }
+
+      function renderPieces(animate = false) {
+        const puzzle = getCurrentPuzzle();
+        if (!puzzle) return;
+        const { cellSize, step } = getBoardMetrics();
+        positionExitNotch();
+
+        // Rebuild DOM nodes if count changed or fresh board
+        if (pieceEls.length !== puzzle.pieces.length || els.piecesLayer.children.length !== puzzle.pieces.length) {
+          els.piecesLayer.innerHTML = '';
+          pieceEls = puzzle.pieces.map((p) => {
+            const el = document.createElement('div');
+            el.className = 'piece';
+            el.dataset.id = p.id;
+            el.style.backgroundColor = p.color;
+
+            if (p.id === 0) {
+              el.innerHTML = `
+                <div class="target-chevron">
+                  <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24">
+                    <path d="M9 6l6 6-6 6"/>
+                  </svg>
+                </div>`;
+            } else {
+              const grooveCount = p.len === 3 ? 3 : 2;
+              const grooves = document.createElement('div');
+              grooves.className = `grooves ${p.orient === 'h' ? 'horiz' : 'vert'}`;
+              for (let g = 0; g < grooveCount; g++) {
+                grooves.appendChild(document.createElement('span'));
+              }
+              el.appendChild(grooves);
+            }
+
+            el.addEventListener('pointerdown', onPiecePointerDown);
+            els.piecesLayer.appendChild(el);
+            return el;
+          });
+        }
+
+        const isInteractive = state.started && !state.solved && !state.replayMode && !state.exitingAnim;
+
+        puzzle.pieces.forEach((p, idx) => {
+          const el = pieceEls[idx];
+          const pos = state.positions[idx];
+          const w = p.orient === 'h' ? p.len * cellSize + (p.len - 1) * CELL_GAP : cellSize;
+          const h = p.orient === 'v' ? p.len * cellSize + (p.len - 1) * CELL_GAP : cellSize;
+          const x = (p.orient === 'h' ? pos : p.fixed) * step;
+          const y = (p.orient === 'v' ? pos : p.fixed) * step;
+
+          el.style.width = `${w}px`;
+          el.style.height = `${h}px`;
+          el.classList.toggle('animating', animate);
+          el.classList.toggle('locked', !isInteractive);
+          el.classList.remove('exiting');
+          el.style.opacity = '1';
+          el.style.transform = `translate3d(${x}px, ${y}px, 0)`;
+        });
+      }
+
+      // Active Drag State
+      let drag = null;
+
+      function computeBounds(pieceId) {
+        const puzzle = getCurrentPuzzle();
+        const p = puzzle.pieces[pieceId];
+        const grid = buildOccupancy(puzzle.pieces, state.positions);
+        const cur = state.positions[pieceId];
+        let minPos = cur;
+        let maxPos = cur;
+
+        if (p.orient === 'h') {
+          const rowBase = p.fixed * 6;
+          while (minPos > 0 && grid[rowBase + minPos - 1] === -1) minPos--;
+          while (maxPos < 6 - p.len && grid[rowBase + maxPos + p.len] === -1) maxPos++;
+        } else {
+          const col = p.fixed;
+          while (minPos > 0 && grid[(minPos - 1) * 6 + col] === -1) minPos--;
+          while (maxPos < 6 - p.len && grid[(maxPos + p.len) * 6 + col] === -1) maxPos++;
+        }
+        return { minPos, maxPos };
+      }
+
+      function onPiecePointerDown(e) {
+        if (!state.started || state.solved || state.replayMode || state.exitingAnim) return;
+        if (e.button !== 0 && e.pointerType === 'mouse') return;
+
+        const el = e.currentTarget;
+        const id = Number(el.dataset.id);
+        const puzzle = getCurrentPuzzle();
+        const p = puzzle.pieces[id];
+        const { step } = getBoardMetrics();
+        const { minPos, maxPos } = computeBounds(id);
+
+        el.setPointerCapture(e.pointerId);
+        el.classList.remove('animating');
+        el.classList.add('dragging');
+
+        drag = {
+          id,
+          el,
+          orient: p.orient,
+          fixed: p.fixed,
+          startPos: state.positions[id],
+          startClientX: e.clientX,
+          startClientY: e.clientY,
+          minPos,
+          maxPos,
+          step,
+          currentPosFloat: state.positions[id],
+          hitBound: false,
+        };
+
+        el.addEventListener('pointermove', onPiecePointerMove);
+        el.addEventListener('pointerup', onPiecePointerUp);
+        el.addEventListener('pointercancel', onPiecePointerUp);
+      }
+
+      function onPiecePointerMove(e) {
+        if (!drag) return;
+        const deltaPx = drag.orient === 'h'
+          ? e.clientX - drag.startClientX
+          : e.clientY - drag.startClientY;
+
+        const rawPos = drag.startPos + deltaPx / drag.step;
+        let clamped = rawPos;
+        if (clamped < drag.minPos) {
+          clamped = drag.minPos;
+          if (!drag.hitBound && drag.minPos !== drag.startPos) {
+            Sound.bump();
+            drag.hitBound = true;
+          }
+        } else if (clamped > drag.maxPos) {
+          clamped = drag.maxPos;
+          if (!drag.hitBound && drag.maxPos !== drag.startPos) {
+            Sound.bump();
+            drag.hitBound = true;
+          }
+        } else {
+          drag.hitBound = false;
+        }
+
+        drag.currentPosFloat = clamped;
+        const x = (drag.orient === 'h' ? clamped : drag.fixed) * drag.step;
+        const y = (drag.orient === 'v' ? clamped : drag.fixed) * drag.step;
+        drag.el.style.transform = `translate3d(${x}px, ${y}px, 0)`;
+      }
+
+      function onPiecePointerUp(e) {
+        if (!drag) return;
+        const d = drag;
+        drag = null;
+
+        d.el.removeEventListener('pointermove', onPiecePointerMove);
+        d.el.removeEventListener('pointerup', onPiecePointerUp);
+        d.el.removeEventListener('pointercancel', onPiecePointerUp);
+        d.el.classList.remove('dragging');
+        if (d.el.hasPointerCapture(e.pointerId)) {
+          d.el.releasePointerCapture(e.pointerId);
+        }
+
+        const snapped = Math.max(d.minPos, Math.min(d.maxPos, Math.round(d.currentPosFloat)));
+        const moved = snapped !== d.startPos;
+
+        if (moved) {
+          state.undoStack.push(state.positions.slice());
+          state.positions[d.id] = snapped;
+          state.moves++;
+          Sound.slide();
+          updateHUD();
+        }
+
+        renderPieces(true);
+
+        if (moved) {
+          checkWinCondition();
+        }
+      }
+
+      /* =========================================================================
+         8. WIN DETECTION, AUTO-EXIT & TIMER ENGINE
+         ========================================================================= */
+      function checkWinCondition() {
+        const puzzle = getCurrentPuzzle();
+        const redPos = state.positions[0];
+
+        // Case 1: Player dragged red block directly to col 4
+        if (redPos === 4) {
+          triggerExitAndWin(false);
+          return;
+        }
+
+        // Case 2: Auto-Exit is ON and path in front of red block is completely clear
+        if (state.settings.autoExit && !isRedBlocked(puzzle.pieces, state.positions)) {
+          triggerExitAndWin(true);
+        }
+      }
+
+      function triggerExitAndWin(addAutoMove) {
+        if (state.solved || state.exitingAnim) return;
+        state.exitingAnim = true;
+
+        if (addAutoMove) {
+          state.moves++;
+          state.positions[0] = 4;
+          updateHUD();
+        }
+
+        stopTimer();
+        state.solved = true;
+        Sound.complete();
+
+        // Animate red block out through the exit notch
+        const { step } = getBoardMetrics();
+        const redEl = pieceEls[0];
+        if (redEl) {
+          redEl.classList.remove('animating');
+          void redEl.offsetWidth;
+          redEl.classList.add('exiting');
+          redEl.style.transform = `translate3d(${6.3 * step}px, ${EXIT_ROW * step}px, 0)`;
+        }
+
+        const puzzle = getCurrentPuzzle();
+        const finalTimeMs = state.elapsedMs;
+        const finalMoves = state.moves;
+
+        // Persist if daily tier
+        if (state.activeTab !== 'practice') {
+          const rec = {
+            timeMs: finalTimeMs,
+            moves: finalMoves,
+            par: puzzle.par,
+          };
+          state.todayRecords[state.activeTab] = rec;
+          saveDailyRecord(state.dateKey, state.activeTab, rec);
+          updateTierBadges();
+        }
+
+        updateHUD();
+
+        setTimeout(() => {
+          state.exitingAnim = false;
+          showSolvedBar();
+          openResultsModal();
+        }, 420);
+      }
+
+      function startTimer() {
+        state.startTime = performance.now() - state.elapsedMs;
+        function tick() {
+          if (!state.started || state.solved) return;
+          state.elapsedMs = performance.now() - state.startTime;
+          els.hudTimer.textContent = formatTime(state.elapsedMs);
+          state.rafId = requestAnimationFrame(tick);
+        }
+        cancelAnimationFrame(state.rafId);
+        state.rafId = requestAnimationFrame(tick);
+      }
+
+      function stopTimer() {
+        cancelAnimationFrame(state.rafId);
+        state.rafId = null;
+        els.hudTimer.textContent = formatTime(state.elapsedMs);
+      }
+
+      /* =========================================================================
+         9. GAME FLOW, TIER SWITCHING, UNDO & RESET
+         ========================================================================= */
+      function initDailyPuzzles() {
+        ['easy', 'medium', 'hard'].forEach((tier) => {
+          if (!state.puzzles[tier]) {
+            state.puzzles[tier] = generatePuzzle(tier, `${state.dateKey}:${tier}`);
+          }
+          state.todayRecords[tier] = getDailyRecord(state.dateKey, tier);
+        });
+        updateTierBadges();
+      }
+
+      function updateTierBadges() {
+        ['easy', 'medium', 'hard'].forEach((tier) => {
+          const rec = state.todayRecords[tier];
+          const dot = document.getElementById(`dot-${tier}`);
+          const timeEl = document.getElementById(`time-${tier}`);
+          if (rec) {
+            dot.classList.remove('hidden');
+            timeEl.textContent = formatTime(rec.timeMs);
+          } else {
+            dot.classList.add('hidden');
+            timeEl.textContent = state.puzzles[tier] ? `Par ${state.puzzles[tier].par}` : '—';
+          }
+        });
+      }
+
+      function loadTab(tab) {
+        exitReplay(false);
+        stopTimer();
+        state.activeTab = tab;
+
+        els.segBtns.forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
+        els.practiceBar.classList.toggle('hidden', tab !== 'practice');
+
+        if (tab === 'practice' && !state.puzzles.practice) {
+          state.puzzles.practice = generatePuzzle(
+            state.practiceTier,
+            `practice:${Date.now()}:${Math.random()}`
+          );
+        }
+
+        const puzzle = getCurrentPuzzle();
+        state.positions = puzzle.pieces.map((p) => p.pos);
+        state.undoStack = [];
+        state.exitingAnim = false;
+        pieceEls = []; // Force clean piece rebuild
+
+        if (tab !== 'practice' && state.todayRecords[tab]) {
+          // Already completed today — lock board in completed state
+          const rec = state.todayRecords[tab];
+          state.started = true;
+          state.solved = true;
+          state.moves = rec.moves;
+          state.elapsedMs = rec.timeMs;
+          els.curtain.classList.add('hidden');
+          showSolvedBar();
+        } else {
+          // Ready to start
+          state.started = false;
+          state.solved = false;
+          state.moves = 0;
+          state.elapsedMs = 0;
+          els.solvedBar.classList.add('hidden');
+
+          const label = tab === 'practice'
+            ? `PRACTICE · ${TIER_BANDS[state.practiceTier].label.toUpperCase()}`
+            : `DAILY · ${TIER_BANDS[tab].label.toUpperCase()}`;
+          els.curtainTier.textContent = label;
+          els.curtainPar.textContent = `PAR ${puzzle.par}`;
+          els.curtain.classList.remove('hidden');
+        }
+
+        updateHUD();
+        renderPieces(false);
+      }
+
+      function startRun() {
+        if (state.started || state.solved) return;
+        state.started = true;
+        state.elapsedMs = 0;
+        els.curtain.classList.add('hidden');
+        updateHUD();
+        renderPieces(false);
+        startTimer();
+      }
+
+      function undoMove() {
+        if (!state.started || state.solved || state.replayMode || state.undoStack.length === 0) return;
+        state.positions = state.undoStack.pop();
+        state.moves++; // Keeps move count honest, or decrement? Standard: undo decrements move count while clock keeps running
+        state.moves = Math.max(0, state.moves - 2);
+        Sound.bump();
+        updateHUD();
+        renderPieces(true);
+      }
+
+      function resetBoard() {
+        if (!state.started || state.solved || state.replayMode) return;
+        const puzzle = getCurrentPuzzle();
+        state.positions = puzzle.pieces.map((p) => p.pos);
+        state.undoStack = [];
+        state.moves = 0;
+        // Timer intentionally keeps running so daily speedrun times remain honest
+        Sound.bump();
+        updateHUD();
+        renderPieces(true);
+      }
+
+      function updateHUD() {
+        const puzzle = getCurrentPuzzle();
+        els.hudTimer.textContent = formatTime(state.elapsedMs);
+        els.hudMoves.textContent = state.moves;
+        els.hudPar.textContent = puzzle ? puzzle.par : '--';
+
+        const canAct = state.started && !state.solved && !state.replayMode;
+        els.btnUndo.disabled = !canAct || state.undoStack.length === 0;
+        els.btnReset.disabled = !canAct || state.moves === 0;
+      }
+
+      function showSolvedBar() {
+        const puzzle = getCurrentPuzzle();
+        els.solvedBarDetail.textContent = `${formatTime(state.elapsedMs)} · ${state.moves}/${puzzle.par} moves`;
+        els.solvedBar.classList.remove('hidden');
+      }
+
+      /* =========================================================================
+         10. OPTIMAL SOLUTION REPLAY
+         ========================================================================= */
+      function enterReplay() {
+        closeResultsModal();
+        const puzzle = getCurrentPuzzle();
+        if (!puzzle) return;
+
+        state.replayMode = true;
+        state.replayStep = 0;
+        state.positions = puzzle.pieces.map((p) => p.pos);
+
+        els.solvedBar.classList.add('hidden');
+        els.replayBar.classList.remove('hidden');
+        els.repTotal.textContent = puzzle.optimalMoves.length;
+        updateReplayUI();
+        renderPieces(false);
+      }
+
+      function exitReplay(restoreSolvedBar = true) {
+        clearInterval(state.replayTimer);
+        state.replayTimer = null;
+        els.repPlay.textContent = 'Play';
+        if (!state.replayMode) return;
+        state.replayMode = false;
+        els.replayBar.classList.add('hidden');
+        if (restoreSolvedBar && state.solved) {
+          showSolvedBar();
+        }
+      }
+
+      function applyReplayStep(targetStep) {
+        const puzzle = getCurrentPuzzle();
+        const maxStep = puzzle.optimalMoves.length;
+        const clamped = Math.max(0, Math.min(maxStep, targetStep));
+        const pos = puzzle.pieces.map((p) => p.pos);
+        for (let i = 0; i < clamped; i++) {
+          const mv = puzzle.optimalMoves[i];
+          pos[mv.pieceId] = mv.to;
+        }
+        state.positions = pos;
+        state.replayStep = clamped;
+        updateReplayUI();
+        renderPieces(true);
+        Sound.slide();
+      }
+
+      function updateReplayUI() {
+        const puzzle = getCurrentPuzzle();
+        const maxStep = puzzle ? puzzle.optimalMoves.length : 0;
+        els.repStep.textContent = state.replayStep;
+        els.repPrev.disabled = state.replayStep <= 0;
+        els.repNext.disabled = state.replayStep >= maxStep;
+      }
+
+      function toggleReplayPlay() {
+        if (state.replayTimer) {
+          clearInterval(state.replayTimer);
+          state.replayTimer = null;
+          els.repPlay.textContent = 'Play';
+          return;
+        }
+        const puzzle = getCurrentPuzzle();
+        if (state.replayStep >= puzzle.optimalMoves.length) {
+          applyReplayStep(0);
+        }
+        els.repPlay.textContent = 'Pause';
+        state.replayTimer = setInterval(() => {
+          if (state.replayStep >= puzzle.optimalMoves.length) {
+            clearInterval(state.replayTimer);
+            state.replayTimer = null;
+            els.repPlay.textContent = 'Play';
+            return;
+          }
+          applyReplayStep(state.replayStep + 1);
+        }, 420);
+      }
+
+      /* =========================================================================
+         11. RESULTS MODAL, COPY SUMMARY & HISTORY MODAL
+         ========================================================================= */
+      let countdownInterval = null;
+
+      function updateMidnightCountdown() {
+        const now = new Date();
+        const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 0);
+        const diff = Math.max(0, Math.floor((tomorrow - now) / 1000));
+        const h = String(Math.floor(diff / 3600)).padStart(2, '0');
+        const m = String(Math.floor((diff % 3600) / 60)).padStart(2, '0');
+        const s = String(diff % 60).padStart(2, '0');
+        els.resCountdown.textContent = `${h}:${m}:${s}`;
+      }
+
+      function openResultsModal() {
+        const puzzle = getCurrentPuzzle();
+        const isPractice = state.activeTab === 'practice';
+        els.resTierLabel.textContent = isPractice
+          ? `PRACTICE · ${TIER_BANDS[state.practiceTier].label.toUpperCase()}`
+          : `DAILY · ${TIER_BANDS[state.activeTab].label.toUpperCase()}`;
+
+        els.resTime.textContent = formatTime(state.elapsedMs);
+        els.resMovesPar.textContent = `${state.moves} moves · Par ${puzzle.par}`;
+        els.resExactBadge.classList.toggle('hidden', state.moves !== puzzle.par);
+        els.resCountdownWrap.classList.toggle('hidden', isPractice);
+        els.btnCopyResult.textContent = isPractice ? 'Copy Result' : 'Copy Daily Result';
+
+        // Next tier button label
+        const nextUnfinished = ['easy', 'medium', 'hard'].find((t) => !state.todayRecords[t]);
+        if (isPractice) {
+          els.btnResNext.textContent = 'New Practice';
+        } else if (nextUnfinished) {
+          els.btnResNext.textContent = `Play ${TIER_BANDS[nextUnfinished].label}`;
+        } else {
+          els.btnResNext.textContent = 'Practice Mode';
+        }
+
+        updateMidnightCountdown();
+        clearInterval(countdownInterval);
+        countdownInterval = setInterval(updateMidnightCountdown, 1000);
+        els.modalResults.classList.remove('hidden');
+      }
+
+      function closeResultsModal() {
+        els.modalResults.classList.add('hidden');
+        clearInterval(countdownInterval);
+      }
+
+      function copySummary() {
+        let text = '';
+        if (state.activeTab === 'practice') {
+          const p = getCurrentPuzzle();
+          text = `CLEARWAY Practice (${TIER_BANDS[state.practiceTier].label})\n${formatTime(state.elapsedMs)} · ${state.moves} moves (Par ${p.par})`;
+        } else {
+          const lines = [`CLEARWAY ${state.dateKey}`];
+          ['easy', 'medium', 'hard'].forEach((t) => {
+            const rec = state.todayRecords[t];
+            if (rec) {
+              const label = TIER_BANDS[t].label.padEnd(6, ' ');
+              const parTag = rec.moves === rec.par ? ' ★' : '';
+              lines.push(`${label} ${formatTime(rec.timeMs)} · ${rec.moves}/${rec.par}${parTag}`);
+            }
+          });
+          text = lines.join('\n');
+        }
+
+        // Clipboard copy with iframe-safe execCommand fallback
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        try {
+          document.execCommand('copy');
+        } catch {}
+        document.body.removeChild(ta);
+
+        const prev = els.btnCopyResult.textContent;
+        els.btnCopyResult.textContent = 'Copied';
+        setTimeout(() => {
+          els.btnCopyResult.textContent = prev;
+        }, 1400);
+      }
+
+      function openHistoryModal() {
+        const hist = getHistory();
+        const bests = { easy: null, medium: null, hard: null };
+        hist.forEach((h) => {
+          if (bests[h.tier] === null || h.timeMs < bests[h.tier]) {
+            bests[h.tier] = h.timeMs;
+          }
+        });
+
+        els.bestEasy.textContent = bests.easy !== null ? formatTime(bests.easy) : '—';
+        els.bestMedium.textContent = bests.medium !== null ? formatTime(bests.medium) : '—';
+        els.bestHard.textContent = bests.hard !== null ? formatTime(bests.hard) : '—';
+
+        els.histTbody.innerHTML = '';
+        if (hist.length === 0) {
+          els.histTbody.innerHTML = `<tr><td colspan="4" class="py-6 text-center text-[var(--ink-muted)]">No completed daily boards yet.</td></tr>`;
+        } else {
+          hist.forEach((h) => {
+            const tr = document.createElement('tr');
+            tr.innerHTML = `
+              <td class="py-2 px-2.5 mono text-[var(--ink-muted)]">${h.date}</td>
+              <td class="py-2 px-2 font-medium capitalize">${h.tier}</td>
+              <td class="py-2 px-2 mono font-semibold text-right">${formatTime(h.timeMs)}</td>
+              <td class="py-2 px-2.5 mono text-right text-[var(--ink-muted)]">${h.moves}/${h.par}</td>
+            `;
+            els.histTbody.appendChild(tr);
+          });
+        }
+
+        els.modalHistory.classList.remove('hidden');
+      }
+
+      /* =========================================================================
+         12. SETTINGS & EVENT WIRING
+         ========================================================================= */
+      function applySettingsUI() {
+        document.documentElement.classList.toggle('dark', state.settings.theme === 'dark');
+        els.iconMoon.classList.toggle('hidden', state.settings.theme === 'dark');
+        els.iconSun.classList.toggle('hidden', state.settings.theme !== 'dark');
+
+        els.btnSound.classList.toggle('active', state.settings.sound);
+        els.iconSoundOn.classList.toggle('hidden', !state.settings.sound);
+        els.iconSoundOff.classList.toggle('hidden', state.settings.sound);
+
+        els.btnAutoExit.classList.toggle('active', state.settings.autoExit);
+      }
+
+      function bindEvents() {
+        els.btnTheme.addEventListener('click', () => {
+          state.settings.theme = state.settings.theme === 'dark' ? 'light' : 'dark';
+          saveSettings();
+          applySettingsUI();
+        });
+
+        els.btnSound.addEventListener('click', () => {
+          state.settings.sound = !state.settings.sound;
+          saveSettings();
+          applySettingsUI();
+        });
+
+        els.btnAutoExit.addEventListener('click', () => {
+          state.settings.autoExit = !state.settings.autoExit;
+          saveSettings();
+          applySettingsUI();
+        });
+
+        els.btnHistory.addEventListener('click', openHistoryModal);
+        els.histClose.addEventListener('click', () => els.modalHistory.classList.add('hidden'));
+        els.modalHistory.addEventListener('click', (e) => {
+          if (e.target === els.modalHistory) els.modalHistory.classList.add('hidden');
+        });
+
+        els.segBtns.forEach((btn) => {
+          btn.addEventListener('click', () => loadTab(btn.dataset.tab));
+        });
+
+        els.ptierBtns.forEach((btn) => {
+          btn.addEventListener('click', () => {
+            state.practiceTier = btn.dataset.ptier;
+            els.ptierBtns.forEach((b) => b.classList.toggle('active', b === btn));
+            state.puzzles.practice = generatePuzzle(
+              state.practiceTier,
+              `practice:${Date.now()}:${Math.random()}`
+            );
+            loadTab('practice');
+          });
+        });
+
+        els.btnPracticeNew.addEventListener('click', () => {
+          state.puzzles.practice = generatePuzzle(
+            state.practiceTier,
+            `practice:${Date.now()}:${Math.random()}`
+          );
+          loadTab('practice');
+        });
+
+        els.btnStart.addEventListener('click', startRun);
+        els.btnUndo.addEventListener('click', undoMove);
+        els.btnReset.addEventListener('click', resetBoard);
+
+        els.btnOpenReplay.addEventListener('click', enterReplay);
+        els.btnOpenResults.addEventListener('click', openResultsModal);
+
+        els.repPrev.addEventListener('click', () => applyReplayStep(state.replayStep - 1));
+        els.repNext.addEventListener('click', () => applyReplayStep(state.replayStep + 1));
+        els.repPlay.addEventListener('click', toggleReplayPlay);
+        els.repExit.addEventListener('click', () => exitReplay(true));
+
+        els.resClose.addEventListener('click', closeResultsModal);
+        els.modalResults.addEventListener('click', (e) => {
+          if (e.target === els.modalResults) closeResultsModal();
+        });
+        els.btnCopyResult.addEventListener('click', copySummary);
+        els.btnResReplay.addEventListener('click', enterReplay);
+        els.btnResNext.addEventListener('click', () => {
+          closeResultsModal();
+          if (state.activeTab === 'practice') {
+            state.puzzles.practice = generatePuzzle(
+              state.practiceTier,
+              `practice:${Date.now()}:${Math.random()}`
+            );
+            loadTab('practice');
+            return;
+          }
+          const nextUnfinished = ['easy', 'medium', 'hard'].find((t) => !state.todayRecords[t]);
+          loadTab(nextUnfinished || 'practice');
+        });
+
+        // Keyboard shortcuts
+        window.addEventListener('keydown', (e) => {
+          if (!els.modalHistory.classList.contains('hidden')) {
+            if (e.key === 'Escape') els.modalHistory.classList.add('hidden');
+            return;
+          }
+          if (!els.modalResults.classList.contains('hidden')) {
+            if (e.key === 'Escape') closeResultsModal();
+            return;
+          }
+          if ((e.key === ' ' || e.key === 'Enter') && !state.started && !state.solved) {
+            e.preventDefault();
+            startRun();
+            return;
+          }
+          if (e.key === 'z' || e.key === 'Z') undoMove();
+          if (e.key === 'r' || e.key === 'R') resetBoard();
+        });
+
+        window.addEventListener('resize', () => {
+          renderPieces(false);
+        });
+      }
+
+      /* =========================================================================
+         13. BOOTSTRAP
+         ========================================================================= */
+      function init() {
+        loadSettings();
+        applySettingsUI();
+        els.headerDate.textContent = formatDisplayDate(state.dateKey);
+        buildGridCells();
+        bindEvents();
+        initDailyPuzzles();
+        loadTab('easy');
+      }
+
+      window.addEventListener('load', init);
+    })();
+  </script>
+</body>
+</html>
