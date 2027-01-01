@@ -4,6 +4,13 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>CLEARWAY — Daily Sliding Puzzle</title>
+  <meta name="description" content="Daily minimalist sliding-block speedrun puzzle. Free the red block." />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://stuffyyo.github.io/clearway/" />
+  <meta property="og:title" content="CLEARWAY — Daily Sliding Puzzle" />
+  <meta property="og:description" content="Daily Easy, Medium, and Hard sliding-block speedrun puzzles. Clear the lane and beat Par." />
+  <meta name="theme-color" content="#F4F3EF" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23E5E2DA'/%3E%3Crect x='10' y='10' width='26' height='12' rx='3' fill='%232F343A'/%3E%3Crect x='42' y='10' width='12' height='28' rx='3' fill='%235E7A6A'/%3E%3Crect x='10' y='26' width='26' height='12' rx='3' fill='%23E03A24'/%3E%3Crect x='10' y='42' width='44' height='12' rx='3' fill='%234A6572'/%3E%3C/svg%3E" />
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -527,8 +534,10 @@
         </div>
       </div>
 
+      <pre id="res-share-preview" class="mono text-[12px] leading-relaxed p-3 rounded-lg bg-[var(--surface)] border border-[var(--border)] overflow-x-auto select-all m-0"></pre>
+
       <div class="flex flex-col gap-2">
-        <button id="btn-copy-result" class="btn-primary w-full">Copy Daily Result</button>
+        <button id="btn-copy-result" class="btn-primary w-full">Share Score</button>
         <div class="grid grid-cols-2 gap-2">
           <button id="btn-res-replay" class="btn-secondary w-full">Optimal Replay</button>
           <button id="btn-res-next" class="btn-secondary w-full">Next Tier</button>
@@ -1713,6 +1722,61 @@
         els.resCountdown.textContent = `${h}:${m}:${s}`;
       }
 
+function buildLaneVisual(moves, par) {
+        if (moves == null) return '🟥🟥⬛⬛⬛⬛';
+        const over = Math.max(0, moves - par);
+        if (over === 0) return '🟩🟩🟩🟩🟥🟥';
+        if (over <= 2)  return '🟩🟩🟩🟨🟥🟥';
+        if (over <= 5)  return '🟩🟩🟨🟨🟥🟥';
+        if (over <= 9)  return '🟩🟨🟧🟧🟥🟥';
+        return '🟨🟧🟧🟧🟥🟥';
+      }
+
+      function buildShareText() {
+        const shareUrl = location.protocol.startsWith('http')
+          ? `${location.origin}${location.pathname}`.replace(/\/$/, '')
+          : 'https://stuffyyo.github.io/clearway';
+
+        if (state.activeTab === 'practice') {
+          const p = getCurrentPuzzle();
+          const over = Math.max(0, state.moves - p.par);
+          const tag = over === 0 ? ' ★' : ` (+${over})`;
+          return [
+            `CLEARWAY Practice · ${TIER_BANDS[state.practiceTier].label}`,
+            `${buildLaneVisual(state.moves, p.par)} ${formatTime(state.elapsedMs)}${tag}`,
+            shareUrl,
+          ].join('\n');
+        }
+
+        const tiers = [
+          { key: 'easy', short: 'Easy' },
+          { key: 'medium', short: 'Med' },
+          { key: 'hard', short: 'Hard' },
+        ];
+        const solvedCount = tiers.filter((t) => state.todayRecords[t.key]).length;
+        const shortDate = formatDisplayDate(state.dateKey).replace(/,\s*\d{4}$/, '');
+        const lines = [`CLEARWAY · ${shortDate} · ${solvedCount}/3`];
+        let totalMs = 0;
+
+        tiers.forEach(({ key, short }) => {
+          const rec = state.todayRecords[key];
+          if (rec) {
+            totalMs += rec.timeMs;
+            const over = Math.max(0, rec.moves - rec.par);
+            const tag = over === 0 ? ' ★' : ` (+${over})`;
+            lines.push(`${buildLaneVisual(rec.moves, rec.par)} ${short} ${formatTime(rec.timeMs)}${tag}`);
+          } else {
+            lines.push(`${buildLaneVisual(null, 0)} ${short} —`);
+          }
+        });
+
+        if (solvedCount === 3) {
+          lines.push(`⏱️ Total ${formatTime(totalMs)}`);
+        }
+        lines.push(shareUrl);
+        return lines.join('\n');
+      }
+
       function openResultsModal() {
         const puzzle = getCurrentPuzzle();
         const isPractice = state.activeTab === 'practice';
@@ -1724,7 +1788,10 @@
         els.resMovesPar.textContent = `${state.moves} moves · Par ${puzzle.par}`;
         els.resExactBadge.classList.toggle('hidden', state.moves !== puzzle.par);
         els.resCountdownWrap.classList.toggle('hidden', isPractice);
-        els.btnCopyResult.textContent = isPractice ? 'Copy Result' : 'Copy Daily Result';
+        els.btnCopyResult.textContent = isPractice ? 'Share Practice Score' : 'Share Score';
+
+        const previewEl = document.getElementById('res-share-preview');
+        if (previewEl) previewEl.textContent = buildShareText();
 
         // Next tier button label
         const nextUnfinished = ['easy', 'medium', 'hard'].find((t) => !state.todayRecords[t]);
@@ -1747,41 +1814,46 @@
         clearInterval(countdownInterval);
       }
 
-      function copySummary() {
-        let text = '';
-        if (state.activeTab === 'practice') {
-          const p = getCurrentPuzzle();
-          text = `CLEARWAY Practice (${TIER_BANDS[state.practiceTier].label})\n${formatTime(state.elapsedMs)} · ${state.moves} moves (Par ${p.par})`;
-        } else {
-          const lines = [`CLEARWAY ${state.dateKey}`];
-          ['easy', 'medium', 'hard'].forEach((t) => {
-            const rec = state.todayRecords[t];
-            if (rec) {
-              const label = TIER_BANDS[t].label.padEnd(6, ' ');
-              const parTag = rec.moves === rec.par ? ' ★' : '';
-              lines.push(`${label} ${formatTime(rec.timeMs)} · ${rec.moves}/${rec.par}${parTag}`);
-            }
-          });
-          text = lines.join('\n');
+      async function copySummary() {
+        const text = buildShareText();
+        const isMobile = /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent);
+
+        // Native mobile share sheet (Messages, WhatsApp, etc.)
+        if (isMobile && navigator.share) {
+          try {
+            await navigator.share({ text });
+            return;
+          } catch (err) {
+            if (err && err.name === 'AbortError') return;
+          }
         }
 
-        // Clipboard copy with iframe-safe execCommand fallback
-        const ta = document.createElement('textarea');
-        ta.value = text;
-        ta.style.position = 'fixed';
-        ta.style.opacity = '0';
-        document.body.appendChild(ta);
-        ta.select();
-        try {
-          document.execCommand('copy');
-        } catch {}
-        document.body.removeChild(ta);
+        // Modern clipboard API with fallback
+        let copied = false;
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          try {
+            await navigator.clipboard.writeText(text);
+            copied = true;
+          } catch {}
+        }
+        if (!copied) {
+          const ta = document.createElement('textarea');
+          ta.value = text;
+          ta.style.position = 'fixed';
+          ta.style.opacity = '0';
+          document.body.appendChild(ta);
+          ta.select();
+          try {
+            document.execCommand('copy');
+          } catch {}
+          document.body.removeChild(ta);
+        }
 
         const prev = els.btnCopyResult.textContent;
-        els.btnCopyResult.textContent = 'Copied';
+        els.btnCopyResult.textContent = 'Copied to Clipboard';
         setTimeout(() => {
           els.btnCopyResult.textContent = prev;
-        }, 1400);
+        }, 1500);
       }
 
       function openHistoryModal() {
