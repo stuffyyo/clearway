@@ -69,8 +69,10 @@
     /* Recessed 6x6 Tray */
     .board-frame {
       position: relative;
-      width: min(88vw, 412px);
-      aspect-ratio: 1 / 1;
+--board-size: min(88vw, 412px);
+      width: var(--board-size);
+      height: var(--board-size);
+      flex-shrink: 0;
       background-color: var(--tray);
       border-radius: 14px;
       padding: 10px;
@@ -105,13 +107,13 @@
       transition: background-color 0.2s ease;
     }
 
-    .grid-cells {
+.grid-cells {
+      position: absolute;
+      inset: 0;
       display: grid;
-      grid-template-columns: repeat(6, 1fr);
-      grid-template-rows: repeat(6, 1fr);
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+      grid-template-rows: repeat(6, minmax(0, 1fr));
       gap: 6px;
-      width: 100%;
-      height: 100%;
     }
 
     .grid-cell {
