@@ -1733,9 +1733,7 @@ function buildLaneVisual(moves, par) {
       }
 
       function buildShareText() {
-        const shareUrl = location.protocol.startsWith('http')
-          ? `${location.origin}${location.pathname}`.replace(/\/$/, '')
-          : 'https://stuffyyo.github.io/clearway';
+
 
         if (state.activeTab === 'practice') {
           const p = getCurrentPuzzle();
@@ -1744,7 +1742,6 @@ function buildLaneVisual(moves, par) {
           return [
             `CLEARWAY Practice · ${TIER_BANDS[state.practiceTier].label}`,
             `${buildLaneVisual(state.moves, p.par)} ${formatTime(state.elapsedMs)}${tag}`,
-            shareUrl,
           ].join('\n');
         }
 
@@ -1773,7 +1770,6 @@ function buildLaneVisual(moves, par) {
         if (solvedCount === 3) {
           lines.push(`⏱️ Total ${formatTime(totalMs)}`);
         }
-        lines.push(shareUrl);
         return lines.join('\n');
       }
 
